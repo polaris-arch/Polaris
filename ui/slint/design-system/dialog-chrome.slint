@@ -23,7 +23,8 @@ export component Action inherits Rectangle {
     in property <bool> as-tab;
     in property <bool> accept-click: true;
     in property <bool> dim-disabled: true;
-    in property <bool> focus-on-pointer: !root.as-tab;
+    in property <bool> plain-icon;
+    in property <bool> focus-on-pointer: !root.as-tab && !root.plain-icon;
     in property <bool> compact-tab-marker;
     in property <bool> touch-layout: Popovers.mobile;
     in property <length> marker-left: root.touch-layout ? 10px : 11px;
@@ -54,9 +55,9 @@ export component Action inherits Rectangle {
     height: max(root.minimum-action-height, caption.preferred-height + 12px);
     min-width: root.elide ? 44px : root.label-preferred-width;
     border-radius: SharedDesign.r-sm;
-    border-width: (root.as-tab || root.disclosure) && !focus.has-focus ? 0px : 1px;
+    border-width: (root.plain-icon || root.as-tab || root.disclosure) && !focus.has-focus ? 0px : 1px;
     border-color: focus.has-focus || primary ? root.ink.flow : root.disclosure ? transparent : root.ink.action-edge;
-    background: root.as-tab ? (pointer.has-hover && root.enabled && !root.primary ? root.ink.surface-2 : transparent) :
+    background: root.plain-icon ? transparent : root.as-tab ? (pointer.has-hover && root.enabled && !root.primary ? root.ink.surface-2 : transparent) :
         !root.enabled ? root.ink.surface-2 : pointer.pressed ? root.ink.action-pressed :
         root.filled ? root.ink.flow : root.primary ? root.ink.flow-weak :
         pointer.has-hover ? root.ink.action-hover : root.disclosure ? transparent : root.ink.material-card;
@@ -83,7 +84,8 @@ export component Action inherits Rectangle {
         source: root.disclosure-rtl ? @image-url("mobile-glyphs/back.svg") :
             @image-url("mobile-glyphs/back-rtl.svg");
     }
-    out property <color> caption-ink: caption.color;
+    out property <color> caption-ink: root.plain-icon && root.enabled && pointer.pressed
+        ? root.ink.flow : caption.color;
     caption := Text {
         visible: !root.custom-caption;
         text: root.label;
@@ -153,6 +155,7 @@ export component TargetAction inherits Action {
 export component RowIconAction inherits Action {
     in property <image> glyph: @image-url("../screens/nodes/subscription-glyphs/delete.svg");
     in property <bool> destructive: true;
+    plain-icon: Popovers.mobile;
     custom-caption: true;
     minimum-action-height: Popovers.mobile ? 44px : 32px;
     min-width: root.minimum-action-height;
@@ -165,7 +168,8 @@ export component RowIconAction inherits Action {
         width: Popovers.mobile ? 20px : 16px;
         height: self.width;
         source: root.glyph;
-        colorize: root.caption-ink;
+        colorize: root.plain-icon && root.destructive && root.enabled && root.pointer-down
+            ? root.label-color.with-alpha(0.65) : root.caption-ink;
         accessible-role: none;
     }
     if !Popovers.mobile: Tooltip { Text { text: root.label; } }

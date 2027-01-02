@@ -67,30 +67,31 @@ impl MobileAbout {
                 .unwrap_or_default()
         };
         let failure = mobile("openLinkFailed");
+        let source = mobile("licenseSource");
+        let artifact = mobile("licenseArtifact");
+        let artifact_description = mobile(if cfg!(target_os = "ios") {
+            "licenseArtifactNotice"
+        } else {
+            "licenseArtifactValue"
+        });
+        let license_summary = if cfg!(target_os = "ios") {
+            format!("{source} · MIT")
+        } else {
+            format!("{source} · MIT\n{artifact} · GPLv3")
+        };
         ui.set_mobile_about_copy(AboutMobileCopy {
             version: concat!("v", env!("CARGO_PKG_VERSION")).into(),
+            product_title: mobile("productTitle").into(),
             intro: about["intro"].as_str().unwrap_or_default().into(),
             privacy: about["noTelemetry"].as_str().unwrap_or_default().into(),
             uninstall_note: mobile("uninstallNote").into(),
-            license_details: ModelRc::new(VecModel::from(vec![
-                mobile("licenseBlock").into(),
-                format!(
-                    "{} · {}",
-                    mobile("licenseSource"),
-                    mobile("licenseSourceValue")
-                )
-                .into(),
-                format!(
-                    "{} · {}",
-                    mobile("licenseArtifact"),
-                    mobile(if cfg!(target_os = "ios") {
-                        "licenseArtifactNotice"
-                    } else {
-                        "licenseArtifactValue"
-                    })
-                )
-                .into(),
-            ])),
+            license_title: mobile("licenseBlock").into(),
+            license_summary: license_summary.into(),
+            license_details: format!(
+                "{source} · {}\n\n{artifact} · {artifact_description}",
+                mobile("licenseSourceValue")
+            )
+            .into(),
         });
         let links = std::iter::once(AboutLink::Releases)
             .filter(|_| cfg!(target_os = "android"))

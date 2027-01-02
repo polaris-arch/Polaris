@@ -3307,6 +3307,7 @@
   "mobileSettings": {
     "back": "返回",
     "general": {
+      "meshLoginFallback": "組網登入時暫時直連",
       "autoStartTitle": "開機自動連線",
       "autoStartDesc": "裝置重新啟動後，恢復上次未手動中斷的連線；需已授予 VPN 權限。",
       "autoStartReadFailed": "讀不到開機自動連線開關的目前狀態。",
@@ -3374,10 +3375,13 @@
       "importDone": "備份已還原",
       "systemBackupGroup": "系統備份",
       "systemBackupTitle": "允許系統備份應用程式資料",
-      "systemBackupDesc": "預設關閉。開啟後，Android 會把 Polaris 的應用程式資料（包括節點憑證和訂閱）備份到你的 Google 帳戶，換機移轉時也會一併帶到新裝置。Google 雲端備份僅在 Android 9 以上、且裝置設定了螢幕鎖定（PIN、圖案或密碼）時才端對端加密。在新裝置上還原後，此開關仍為關閉，需要重新開啟。上方的匯出不受此開關影響。",
+      "systemBackupDesc": "開啟後，Android 可將節點憑證、訂閱等資料備份到 Google 帳戶，或隨換機移轉。Google 雲端備份僅在 Android 9 以上且設有螢幕鎖定時採用端對端加密。",
+      "systemBackupHelpTitle": "系統備份說明",
+      "systemBackupDetails": "系統備份預設關閉。螢幕鎖定可以使用 PIN、圖案或密碼。還原後，如需繼續備份，請在新裝置重新允許。關閉後會停止後續系統備份，既有備份由系統管理。手動匯出可獨立使用。",
       "systemBackupReadFailed": "讀不到系統備份開關的目前狀態。"
     },
     "about": {
+      "productTitle": "關於 Polaris",
       "licenseBlock": "授權",
       "licenseSource": "原始碼授權",
       "licenseSourceValue": "MIT —— Polaris 自身的原始碼按此發布。",

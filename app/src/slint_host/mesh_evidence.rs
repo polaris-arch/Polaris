@@ -413,8 +413,9 @@ fn project(lang: Lang, evidence: Option<&NodeRouteEvidence>, loading: bool) -> M
     }
     .into();
     let mut notes = Vec::new();
+    let mut help = Vec::new();
     if snapshot.config_source == MeshRouteConfigSource::Running {
-        notes.push(text("layerBoundary").into());
+        help.push(text("layerBoundary"));
         notes.push(leaf(&copy["load"], load_key(snapshot.load_evidence)).into());
     }
     if report.total_candidate_count != snapshot.candidates.len()
@@ -434,12 +435,13 @@ fn project(lang: Lang, evidence: Option<&NodeRouteEvidence>, loading: bool) -> M
         if let Some(owner) = snapshot.dns_owner_server_id.as_deref() {
             notes
                 .push(format!("{} · {}", leaf(mesh_copy, "dnsOwner"), evidence.name(owner)).into());
-            notes.push(text("singleDns").into());
+            help.push(text("singleDns"));
         }
         if !snapshot.preceding_exceptions.is_empty() {
-            notes.push(text("precedingExceptions").into());
+            help.push(text("precedingExceptions"));
         }
     }
+    model.scope_help = help.join("\n").into();
     model.scope_notes = ModelRc::new(VecModel::from(notes));
     model.rows = ModelRc::new(VecModel::from(
         snapshot

@@ -1,3 +1,5 @@
+import { MobileInfo } from "editor-dialog.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Action, ActionNotice, NoticeAction, SavedChoice, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { Notice, SurfaceCard } from "../design-system/surface-card.slint";
@@ -199,7 +201,6 @@ export component DesktopSettingsHeading inherits VerticalLayout {
 export component DesktopSettingHelp inherits Action {
     in property <string> setting-label;
     in property <string> detail;
-    in property <bool> mobile;
     in property <bool> expanded;
     callback toggled();
     callback dismissed();
@@ -212,15 +213,15 @@ export component DesktopSettingHelp inherits Action {
     background: root.expanded ? root.ink.flow-weak : transparent;
     accessible-label: root.setting-label;
     accessible-description: root.detail;
-    accessible-checkable: true;
-    accessible-checked: root.expanded;
+    accessible-expandable: true;
+    accessible-expanded: root.expanded;
     handle-escape: root.expanded;
     escape-requested => { root.dismissed(); }
     activated => { root.toggled(); }
 
     Image {
         source: @image-url("../design-system/mobile-glyphs/about.svg");
-        width: (root.mobile ? 18px : 14px) * root.text-scale;
+        width: 14px * root.text-scale;
         height: self.width;
         colorize: root.ink.fg-dim;
     }
@@ -251,11 +252,13 @@ export component DesktopSettingTitle inherits VerticalLayout {
     in property <Palette> ink;
     in property <bool> rtl;
     in property <float> text-scale: 1;
+    in property <length> label-size: (root.mobile ? 14px : 13px) * root.text-scale;
+    in property <int> label-weight: root.mobile ? 500 : 400;
     min-width: 0px;
     horizontal-stretch: 1;
     alignment: center;
-    padding-top: 4px;
-    padding-bottom: 4px;
+    padding-top: root.mobile && root.detail != "" ? 0px : 4px;
+    padding-bottom: self.padding-top;
     private property <bool> help-open;
 
     Rectangle {
@@ -263,42 +266,97 @@ export component DesktopSettingTitle inherits VerticalLayout {
         title-line := HorizontalLayout {
             x: root.rtl ? parent.width - self.width : 0px;
             width: min(parent.width, caption.preferred-width +
-                (root.detail == "" ? 0px : 26px * root.text-scale));
+                (root.detail == "" ? 0px : (root.mobile ? 44px : 24px * root.text-scale) + 2px));
             height: parent.height;
             spacing: 2px;
-            if root.rtl && root.detail != "": DesktopSettingHelp {
-                setting-label: root.label; detail: root.detail; ink: root.ink; text-scale: root.text-scale;
-                mobile: root.mobile;
-                expanded: root.help-open;
-                toggled => { root.help-open = !root.help-open; }
-                dismissed => { root.help-open = false; }
-            }
             caption := Text {
                 text: root.label;
                 min-width: 0px;
                 horizontal-stretch: 1;
                 color: root.ink.fg;
-                font-size: (root.mobile ? 14px : 13px) * root.text-scale;
-                font-weight: root.mobile ? 500 : 400;
+                font-size: root.label-size;
+                font-weight: root.label-weight;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 wrap: word-wrap;
             }
-            if !root.rtl && root.detail != "": DesktopSettingHelp {
+            if root.mobile && root.detail != "": MobileInfo {
+                layout-order: root.rtl ? -1 : 1;
+                title: root.label; detail: root.detail;
+                close-label: SharedDesign.labels[Popovers.language].close;
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            }
+            if !root.mobile && root.detail != "": DesktopSettingHelp {
+                layout-order: root.rtl ? -1 : 1;
                 setting-label: root.label; detail: root.detail; ink: root.ink; text-scale: root.text-scale;
-                mobile: root.mobile;
                 expanded: root.help-open;
                 toggled => { root.help-open = !root.help-open; }
                 dismissed => { root.help-open = false; }
             }
         }
     }
-    if root.help-open: Text {
+    if !root.mobile && root.help-open && root.detail != "": Text {
         text: root.detail;
         color: root.ink.fg-dim;
         font-size: 12px * root.text-scale;
         horizontal-alignment: root.rtl ? right : left;
         wrap: word-wrap;
+    }
+}
+
+export component UpdateChoiceRow inherits Rectangle {
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <bool> desktop;
+    in property <float> text-scale;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> enabled;
+    in property <length> desktop-width: 170px;
+    in property <[string]> choices;
+    in property <int> selection;
+    callback selected(int);
+    private property <length> gap: SharedDesign.sp-2;
+    // Keep room for the title and help even when one option is a long mirror URL.
+    private property <length> room: root.width - 104px * root.text-scale - root.gap;
+    private property <length> desired-width: max(94px * root.text-scale, options.preferred-width + 42px);
+    private property <length> choice-width: root.desktop ? min(root.desktop-width * root.text-scale, root.width * 0.55)
+        : min(root.room, root.desired-width);
+    private property <bool> inline-row: root.desktop ? root.width >= 330px * root.text-scale
+        : root.room >= min(140px * root.text-scale, root.desired-width);
+    height: root.inline-row ? max(heading.preferred-height, picker.height) :
+        heading.preferred-height + root.gap + picker.height;
+
+    options := VerticalLayout {
+        visible: false;
+        height: 0px;
+        for option in (root.desktop ? [] : root.choices): Text {
+            text: option;
+            font-size: 13px * root.text-scale;
+            accessible-role: none;
+        }
+    }
+    heading := DesktopSettingTitle {
+        x: root.inline-row && root.rtl ? picker.width + root.gap : 0px;
+        y: root.inline-row ? (root.height - self.height) / 2 : 0px;
+        width: root.inline-row ? max(0px, root.width - picker.width - root.gap) : root.width;
+        height: self.preferred-height;
+        label: root.title; detail: root.detail; mobile: !root.desktop;
+        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+    }
+    picker := SavedChoice {
+        x: !root.inline-row || root.rtl ? 0px : root.width - self.width;
+        y: root.inline-row ? (root.height - self.height) / 2 : heading.height + root.gap;
+        width: root.inline-row ? root.choice-width : root.width;
+        wrap-trigger-width: root.desktop ? 0px : self.width;
+        height: root.desktop ? max(37px, 25px * root.text-scale) : max(44px, self.min-height);
+        ink: root.ink; rtl: root.rtl;
+        model: root.choices;
+        saved: root.selection;
+        enabled: root.enabled;
+        accessible-label: root.title;
+        accessible-description: root.detail;
+        requested(index) => { root.selected(index); }
     }
 }
 

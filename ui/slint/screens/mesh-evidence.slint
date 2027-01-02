@@ -1,4 +1,6 @@
 import { Notice } from "../design-system/surface-card.slint";
+import { DesktopSettingTitle } from "desktop-settings.slint";
+import { Popovers } from "../design-system/popovers.slint";
 import { Action } from "application-pages.slint";
 import { RowIconAction } from "../design-system/dialog-chrome.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
@@ -21,6 +23,7 @@ export struct MeshEvidenceModel {
     status: string,
     stale: bool,
     incomplete: string,
+    scope-help: string,
     scope-notes: [string],
     rows: [MeshEvidenceRow],
     refresh-label: string,
@@ -55,26 +58,25 @@ export component MeshEvidence inherits VerticalLayout {
 
     if root.model.title != "": HorizontalLayout {
         spacing: SharedDesign.sp-2;
-        alignment: root.rtl ? end : start;
-        for position in 2: HorizontalLayout {
-            property <bool> show-title: (root.rtl ? 1 - position : position) == 0;
-            horizontal-stretch: self.show-title ? 1 : 0;
-            if self.show-title: EvidenceText {
-                text: root.model.title; ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
-                font-size: (root.desktop-tun-heading ? 13px : 15px) * root.text-scale;
-                font-weight: root.desktop-tun-heading ? 600 : 400;
-                min-width: 0px;
-                vertical-alignment: center;
-            }
-            if !self.show-title: RowIconAction {
-                label: root.model.refresh-label;
-                ink: root.ink;
-                enabled: !root.model.loading;
-                destructive: false;
-                glyph: @image-url("nodes/subscription-glyphs/refresh.svg");
-                accessible-description: root.model.title;
-                activated => { root.refresh-requested(); }
-            }
+        cross-axis-alignment: center;
+        DesktopSettingTitle {
+            layout-order: root.rtl ? 1 : 0;
+            label: root.model.title;
+            detail: root.model.scope-help;
+            mobile: Popovers.mobile;
+            ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+            label-size: (root.desktop-tun-heading ? 13px : 15px) * root.text-scale;
+            label-weight: root.desktop-tun-heading ? 600 : 400;
+        }
+        RowIconAction {
+            layout-order: root.rtl ? 0 : 1;
+            label: root.model.refresh-label;
+            ink: root.ink;
+            enabled: !root.model.loading;
+            destructive: false;
+            glyph: @image-url("nodes/subscription-glyphs/refresh.svg");
+            accessible-description: root.model.title;
+            activated => { root.refresh-requested(); }
         }
     }
     if root.model.stale: Notice {

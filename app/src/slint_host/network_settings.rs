@@ -2060,9 +2060,7 @@ fn project(
         true,
         state,
     );
-    if !mobile {
-        mtu_row.placeholder = text(&["settings", "tun", "mtuAutoPlaceholder"]).into();
-    }
+    mtu_row.placeholder = text(&["settings", "tun", "mtuAutoPlaceholder"]).into();
     let mut tun_rows = vec![
         Row {
             notice: requires_tun.into(),
@@ -2283,7 +2281,7 @@ fn project(
             dns_rows.push(system_dns);
         }
     }
-    legacy_dns::append_rows(&mut dns_rows, view, lang, state);
+    legacy_dns::append_rows(&mut dns_rows, view, lang, state, mobile);
     dns_rows.push(toggle_row(
         Field::OptimisticDnsCache,
         text(&["settings", "advanced", "optimisticCache"]),
@@ -2494,7 +2492,11 @@ fn project(
                 ),
                 toggle_row(
                     Field::MeshLoginFallback,
-                    text(&["settings", "network", "meshLoginFallback"]),
+                    text(if mobile {
+                        &["mobileSettings", "general", "meshLoginFallback"]
+                    } else {
+                        &["settings", "network", "meshLoginFallback"]
+                    }),
                     text(&["settings", "network", "meshLoginFallbackDesc"]),
                     view[MESH_LOGIN_FALLBACK_KEY].as_bool() != Some(false),
                     true,

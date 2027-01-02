@@ -1,6 +1,7 @@
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { HomeCardStyle, Notice, SurfaceCard } from "../design-system/surface-card.slint";
 import { Action, ActionNotice, NoticeAction, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { MobileInfo } from "editor-dialog.slint";
 
 export enum BackupAction {
     pick, pick-previous, export-file, toggle-all, review, confirm, cancel,
@@ -33,6 +34,10 @@ export struct BackupCopy {
     system-group: string,
     system-title: string,
     system-description: string,
+    system-help-title: string,
+    system-help: string,
+    saving: string,
+    close: string,
 }
 
 export struct SystemBackupModel {
@@ -238,15 +243,21 @@ export component BackupSettings inherits VerticalLayout {
                         font-size: 13px * root.text-scale;
                         font-weight: 600;
                     }
-                    if root.copy.intro != "": Action {
+                    if root.mobile && root.copy.intro != "": MobileInfo {
+                        title: root.copy.title;
+                        detail: root.copy.intro;
+                        close-label: root.copy.close;
+                        ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                    }
+                    if !root.mobile && root.copy.intro != "": Action {
                         ink: root.ink;
                         background: transparent;
                         border-width: self.has-keyboard-focus ? 1px : 0px;
                         text-scale: root.text-scale;
                         accessible-label: root.copy.intro;
                         accessible-expanded: root.help-open;
-                        width: root.mobile ? 44px : 24px;
-                        height: root.mobile ? 44px : 24px;
+                        width: 24px;
+                        height: 24px;
                         handle-escape: root.help-open;
                         escape-requested => { root.help-open = false; }
                         activated => { root.help-open = !root.help-open; }
@@ -265,7 +276,7 @@ export component BackupSettings inherits VerticalLayout {
             VerticalLayout {
                 padding-top: root.data.preview ? SharedDesign.sp-2 : 10px;
                 spacing: SharedDesign.sp-2;
-                if !root.data.preview && root.help-open: BackupLabel {
+                if !root.mobile && !root.data.preview && root.help-open: BackupLabel {
                     text: root.copy.intro + (root.copy.drop-hint == "" ? "" : "\n" + root.copy.drop-hint);
                     rtl: root.rtl;
                     color: root.ink.fg-dim;
@@ -362,51 +373,66 @@ export component BackupSettings inherits VerticalLayout {
         system-body := VerticalLayout {
             padding: SharedDesign.sp-3;
             spacing: SharedDesign.sp-2;
-            BackupLabel {
-                text: root.copy.system-group;
-                color: root.ink.fg;
-                font-size: 14px * root.text-scale;
-                font-weight: 600;
-                rtl: root.rtl;
-            }
             FlexboxLayout {
                 flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                spacing: SharedDesign.sp-2;
+                cross-axis-alignment: center;
+                BackupLabel {
+                    text: root.copy.system-group;
+                    color: root.ink.fg;
+                    font-size: 14px * root.text-scale;
+                    font-weight: 600;
+                    min-width: 0px;
+                    rtl: root.rtl;
+                }
+                if root.copy.system-help != "": MobileInfo {
+                    title: root.copy.system-help-title;
+                    detail: root.copy.system-help;
+                    close-label: root.copy.close;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+            }
+            BackupLabel {
+                text: root.copy.system-description;
+                color: root.ink.fg-dim;
+                font-size: 13px * root.text-scale;
+                rtl: root.rtl;
+            }
+            HorizontalLayout {
                 cross-axis-alignment: center;
                 spacing: SharedDesign.sp-2;
-                VerticalLayout {
+                BackupLabel {
+                    text: root.copy.system-title;
+                    color: root.ink.fg;
+                    font-size: 13px * root.text-scale;
+                    rtl: root.rtl;
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    spacing: 2px;
-                    BackupLabel {
-                        text: root.copy.system-title;
-                        color: root.ink.fg;
-                        font-size: 13px * root.text-scale;
-                        rtl: root.rtl;
-                    }
-                    BackupLabel {
-                        text: root.copy.system-description;
-                        color: root.ink.fg-dim;
-                        font-size: 13px * root.text-scale;
-                        rtl: root.rtl;
-                    }
                 }
                 SavedSwitch {
+                    layout-order: root.rtl ? -1 : 1;
                     visible: root.data.system-backup.available;
                     settings-track: true;
                     saved: root.data.system-backup.checked;
                     ink: root.ink;
                     rtl: root.rtl;
                     accessible-label: root.copy.system-title;
-                    accessible-description: root.data.system-backup.pending ? root.copy.busy : root.copy.system-description;
+                    accessible-description: root.copy.system-description;
                     enabled: root.data.system-backup.available && !root.data.busy && !root.data.system-backup.pending;
                     requested => { root.requested(BackupAction.toggle-system-backup); }
                 }
             }
-            if root.data.system-backup.error != "": BackupLabel {
-                text: root.data.system-backup.error;
-                color: root.ink.warn;
+            if root.data.system-backup.pending || root.data.system-backup.error != "": BackupLabel {
+                text: root.data.system-backup.pending
+                    ? (root.data.system-backup.available ? root.copy.saving : root.copy.busy)
+                    : root.data.system-backup.error;
+                color: root.data.system-backup.pending ? root.ink.fg-dim : root.ink.warn;
                 font-size: 13px * root.text-scale;
                 rtl: root.rtl;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-live-region: polite;
             }
         }
     }

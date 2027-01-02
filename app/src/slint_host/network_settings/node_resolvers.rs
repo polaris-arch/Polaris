@@ -178,10 +178,16 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State, mobile: bool) -> V
     let pool = enabled_pool(config);
     let custom = inventory(config);
     let selected = |id: &str| pool.iter().any(|item| item == id);
+    let quota = encrypted_count(&pool, custom);
     let mut fallback = Vec::new();
     let mut rows = vec![if mobile {
         Row {
             kind: Kind::Summary,
+            title: format!(
+                "{}  \u{2066}{quota}/{MAX_TIER1_UPSTREAMS}\u{2069}",
+                dns("raceUpstreams")
+            )
+            .into(),
             description: dns("raceUpstreamsDesc").into(),
             value: if pool.is_empty() {
                 dns("raceEmptyFallback").into()
@@ -197,10 +203,8 @@ pub(super) fn rows(config: &Value, lang: Lang, state: &State, mobile: bool) -> V
             title: dns("raceUpstreams").into(),
             description: dns("raceUpstreamsDesc").into(),
             value: format!(
-                "{}   \u{2066}{}/{}\u{2069}",
-                dns("tierRace"),
-                encrypted_count(&pool, custom),
-                MAX_TIER1_UPSTREAMS
+                "{}   \u{2066}{quota}/{MAX_TIER1_UPSTREAMS}\u{2069}",
+                dns("tierRace")
             )
             .into(),
             ..Default::default()

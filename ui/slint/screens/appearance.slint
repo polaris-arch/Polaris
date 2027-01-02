@@ -93,6 +93,7 @@ component ChoiceRow inherits VerticalLayout {
         padding-top: root.mobile ? 4px : 0px;
         padding-bottom: root.mobile ? 4px : 0px;
         if root.mobile: DesktopSettingTitle {
+            mobile: true;
             width: root.stack ? root.width : max(0px, root.width - parent.picker-width - SharedDesign.sp-2);
             height: self.preferred-height;
             label: root.label;

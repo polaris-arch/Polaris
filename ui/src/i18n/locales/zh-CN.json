@@ -3307,6 +3307,7 @@
   "mobileSettings": {
     "back": "返回",
     "general": {
+      "meshLoginFallback": "组网登录时临时直连",
       "autoStartTitle": "开机自动连接",
       "autoStartDesc": "设备重启后，恢复上次未手动断开的连接；需已授予 VPN 权限。",
       "autoStartReadFailed": "读不到开机自动连接开关的当前状态。",
@@ -3374,10 +3375,13 @@
       "importDone": "备份已恢复",
       "systemBackupGroup": "系统备份",
       "systemBackupTitle": "允许系统备份应用数据",
-      "systemBackupDesc": "默认关闭。打开后，Android 会把 Polaris 的应用数据（包括节点凭据和订阅）备份到你的 Google 账号，换机迁移时也会一并带到新设备。Google 云备份仅在 Android 9 及以上、且设备设置了锁屏（PIN、图案或密码）时才端到端加密。在新设备上恢复后，此开关仍为关闭，需要重新打开。上面的导出不受此开关影响。",
+      "systemBackupDesc": "开启后，Android 可将节点凭据、订阅等数据备份到 Google 账号，或随换机迁移。Google 云备份仅在 Android 9 及以上且设有屏幕锁时采用端到端加密。",
+      "systemBackupHelpTitle": "系统备份说明",
+      "systemBackupDetails": "系统备份默认关闭。屏幕锁可以是 PIN、图案或密码。恢复后，如需继续备份，请在新设备重新允许。关闭后会停止后续系统备份，已有备份由系统管理。手动导出可独立使用。",
       "systemBackupReadFailed": "读不到系统备份开关的当前状态。"
     },
     "about": {
+      "productTitle": "关于 Polaris",
       "licenseBlock": "许可",
       "licenseSource": "源码许可",
       "licenseSourceValue": "MIT —— Polaris 自身的源码按此发布。",

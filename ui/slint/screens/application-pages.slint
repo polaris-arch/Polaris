@@ -515,17 +515,20 @@ component RuleRowActions inherits Rectangle {
     max-height: root.mobile ? 1000000px : opener.height;
     horizontal-stretch: 0;
 
+    private property <bool> restore-opener;
     function open-actions() {
         root.shown-source = root.source;
         root.shown-title = root.row-title;
         root.shown-index = root.index;
         root.shown-count = root.count;
-        if root.mobile { opener.focus(); } else { reorder-opener.focus(); }
+        root.restore-opener = opener.has-keyboard-focus;
+        if !root.mobile { reorder-opener.focus(); }
         actions.show();
     }
     function close-actions() {
         actions.close();
-        if root.mobile { opener.focus(); } else { reorder-opener.focus(); }
+        if !root.mobile { reorder-opener.focus(); }
+        else if root.restore-opener { opener.focus(); }
     }
     function choose-edit() {
         root.close-actions();
@@ -552,6 +555,7 @@ component RuleRowActions inherits Rectangle {
 
     opener := Action {
         visible: root.mobile || root.can-duplicate;
+        plain-icon: root.mobile;
         accessible-label: root.mobile && root.can-reorder ? root.more-label + " " + root.row-title :
             root.mobile ? root.more-label : root.duplicate-label;
         enabled: root.enabled;
@@ -564,8 +568,9 @@ component RuleRowActions inherits Rectangle {
         Image {
             source: root.mobile ? @image-url("../design-system/mobile-glyphs/more.svg")
                 : @image-url("../design-system/mobile-glyphs/duplicate.svg");
-            colorize: root.enabled ? root.ink.fg : root.ink.fg-faint;
-            width: 16px;
+            colorize: parent.caption-ink;
+            width: root.mobile ? 20px : 16px;
+            accessible-role: none;
             height: self.width;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -1278,6 +1283,7 @@ export component MobileEmptyCard inherits SurfaceCard {
 component PageRowEditAction inherits Action {
     in property <bool> icon-only;
     custom-caption: root.icon-only;
+    plain-icon: root.icon-only && Popovers.mobile;
     private property <length> icon-width: Popovers.mobile ? 44px : 32px;
     min-width: root.icon-only ? root.icon-width : root.elide ? 44px : root.label-preferred-width;
     preferred-width: root.icon-only ? root.icon-width : root.label-preferred-width;

@@ -3307,6 +3307,7 @@
   "mobileSettings": {
     "back": "Back",
     "general": {
+      "meshLoginFallback": "Connect Directly During Mesh Sign-In",
       "autoStartTitle": "Connect Automatically After Boot",
       "autoStartDesc": "After reboot, restore the last connection if you did not disconnect it manually. VPN permission must already be granted.",
       "autoStartReadFailed": "Could not read the current state of the connect-after-boot switch.",
@@ -3374,10 +3375,13 @@
       "importDone": "Backup restored",
       "systemBackupGroup": "System Backup",
       "systemBackupTitle": "Allow System Backup of App Data",
-      "systemBackupDesc": "Off by default. When on, Android backs up Polaris app data — including node credentials and subscriptions — to your Google account, and carries it to a new device during a device transfer. Google cloud backups are end-to-end encrypted only on Android 9 or later and only when the device has a screen lock (PIN, pattern or password). After a restore on a new device this switch is off again until you turn it back on. Export above is not affected by this switch.",
+      "systemBackupDesc": "When enabled, Android can back up node credentials, subscriptions, and other Polaris data to your Google Account or transfer them to a new device. End-to-end encryption for Google cloud backups requires Android 9 or later and a screen lock.",
+      "systemBackupHelpTitle": "How System Backup Works",
+      "systemBackupDetails": "System backup is off by default. A screen lock can be a PIN, pattern, or password. After restoring to a new device, turn this on again to keep using system backup. Turning it off stops future system backups. Android manages existing backups. You can still export a backup manually.",
       "systemBackupReadFailed": "Could not read the current state of the system backup switch."
     },
     "about": {
+      "productTitle": "About Polaris",
       "licenseBlock": "Licensing",
       "licenseSource": "Source License",
       "licenseSourceValue": "MIT — Polaris's own source is released under it.",

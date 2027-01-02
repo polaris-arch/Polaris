@@ -78,7 +78,13 @@ pub(super) fn change(config: &mut Value, field: Field, input: &str) -> Result<bo
     replace(config, &["dnsConfig", upstream.key], Some(address.into()))
 }
 
-pub(super) fn append_rows(rows: &mut Vec<Row>, view: &Value, lang: Lang, state: &State) {
+pub(super) fn append_rows(
+    rows: &mut Vec<Row>,
+    view: &Value,
+    lang: Lang,
+    state: &State,
+    mobile: bool,
+) {
     if !uses_legacy_addresses(view) {
         return;
     }
@@ -145,6 +151,8 @@ pub(super) fn append_rows(rows: &mut Vec<Row>, view: &Value, lang: Lang, state: 
             Some(value) => row.value = value.into(),
             None => row.notice = text("bootstrapUnavailable").into(),
         }
+    } else if mobile {
+        row.value = text("bootstrapNone").into();
     } else {
         row.description = text("bootstrapNone").into();
     }

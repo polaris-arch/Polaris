@@ -6613,7 +6613,11 @@ mod checks {
         let requested = Rc::new(Cell::new(None));
         let seen = requested.clone();
         app.on_android_update_requested(move |action, _| seen.set(Some(action)));
-        labeled(&app, "Check now").invoke_accessible_default_action();
+        let check = labeled(&app, "Check now");
+        let again = labeled(&app, "Download again");
+        assert_eq!(check.absolute_position().y, again.absolute_position().y);
+        assert!(check.absolute_position().x + check.size().width <= again.absolute_position().x);
+        check.invoke_accessible_default_action();
         assert_eq!(requested.take(), Some(A::Check));
         labeled(&app, "Download again").invoke_accessible_default_action();
         assert_eq!(requested.take(), Some(A::Reinstall));
@@ -7465,6 +7469,46 @@ mod checks {
         let refreshed = choice();
         assert_eq!(refreshed.accessible_enabled(), Some(true));
         assert_eq!((refreshed.absolute_position(), refreshed.size()), bounds);
+    }
+
+    #[test]
+    fn desktop_tun_report_keeps_refresh_at_the_trailing_edge_and_separate_from_help() {
+        let app = set_up(1, 1060);
+        app.set_full_navigation(true);
+        app.set_settings_enabled(true);
+        app.set_desktop_settings_enabled(true);
+        app.set_network_settings_data(NetworkSettingsModel {
+            groups: slint::ModelRc::from([NetworkSettingGroup {
+                section: NetworkSettingsSection::Tun,
+                show_mesh_evidence: true,
+                ..Default::default()
+            }]),
+            ..Default::default()
+        });
+        app.set_mesh_route_evidence(MeshEvidenceModel {
+            title: "Subnet report".into(),
+            refresh_label: "Refresh report".into(),
+            scope_help: "How routes are selected".into(),
+            ..Default::default()
+        });
+        let sent = Rc::new(Cell::new(0));
+        let calls = sent.clone();
+        app.on_mesh_action(move |action, _, _| {
+            assert_eq!(action, MeshAction::RefreshRouteEvidence);
+            calls.set(calls.get() + 1);
+        });
+        labeled(&app, "Settings").invoke_accessible_default_action();
+        labeled(&app, "TUN").mock_single_click(PointerEventButton::Left);
+        let refresh = labeled(&app, "Refresh report");
+        let report = ElementQuery::from_root(&app)
+            .match_accessible_label("Subnet report")
+            .match_accessible_role(i_slint_backend_testing::AccessibleRole::Groupbox)
+            .find_first()
+            .unwrap();
+        let end = |item: &ElementHandle| item.absolute_position().x + item.size().width;
+        assert!((end(&report) - end(&refresh)).abs() < 1.);
+        refresh.mock_single_click(PointerEventButton::Left);
+        assert_eq!(sent.get(), 1);
     }
 
     #[test]
@@ -10639,6 +10683,73 @@ mod checks {
         labeled(&app, "Resource update settings").invoke_accessible_default_action();
         assert_eq!(app.get_page(), ApplicationPage::Update);
         labeled(&app, "Shared update settings");
+    }
+
+    #[test]
+    fn mobile_update_reflows_without_losing_the_ua_draft_or_opening_the_picker_for_help() {
+        use i_slint_backend_testing::AccessibleRole;
+
+        let app = set_up(1, 390);
+        app.window().set_size(PhysicalSize::new(390, 1280));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.,
+            ..Default::default()
+        });
+        app.set_settings_enabled(true);
+        app.set_subscription_settings(SubscriptionSettingsModel {
+            available: true,
+            title: "Subscriptions".into(),
+            interval_label: "Check interval".into(),
+            interval_notice: "Check on this schedule".into(),
+            interval_options: slint::ModelRc::from(["24 hours".into(), "Manual".into()]),
+            proxy_label: "Mode".into(),
+            automatic_label: "Automatic updates".into(),
+            rule_automatic_label: "Scheduled rules".into(),
+            rule_interval_label: "Rule interval".into(),
+            user_agent_label: "Custom UA".into(),
+            save: "Save UA".into(),
+            ..Default::default()
+        });
+        let saved = Rc::new(Cell::new(0));
+        let calls = saved.clone();
+        app.on_subscription_setting_requested(move |kind, value| {
+            assert_eq!(kind, SubscriptionSetting::UserAgent);
+            assert_eq!(value, "Polaris-UA");
+            calls.set(calls.get() + 1);
+        });
+        app.set_page(ApplicationPage::Update);
+        let control = |label: &str, role| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .match_accessible_role(role)
+                .find_first()
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let help = control("Check interval", AccessibleRole::Button);
+        let picker = control("Check interval", AccessibleRole::Combobox);
+        let ua = || control("Custom UA", AccessibleRole::TextInput);
+        let save = || control("Save UA", AccessibleRole::Button);
+        assert!(help.size().width >= 44. && help.size().height >= 44.);
+        assert!((help.absolute_position().y - picker.absolute_position().y).abs() < 1.);
+        assert!(ua().absolute_position().x + ua().size().width <= save().absolute_position().x);
+        assert!((ua().absolute_position().y - save().absolute_position().y).abs() < 1.);
+        ua().set_accessible_value("Polaris-UA");
+        help.mock_single_click(PointerEventButton::Left);
+        assert_eq!(help.accessible_expanded(), Some(true));
+        assert_eq!(picker.accessible_expanded(), Some(false));
+        labeled(&app, "Close").invoke_accessible_default_action();
+        assert_eq!(help.accessible_expanded(), Some(false));
+        app.window().set_size(PhysicalSize::new(320, 1280));
+        app.set_viewport(ApplicationViewport {
+            mobile: true,
+            text_scale: 1.5,
+            ..Default::default()
+        });
+        assert!(ua().absolute_position().y + ua().size().height <= save().absolute_position().y);
+        assert_eq!(ua().accessible_value().as_deref(), Some("Polaris-UA"));
+        save().invoke_accessible_default_action();
+        assert_eq!(saved.get(), 1);
     }
 
     #[test]

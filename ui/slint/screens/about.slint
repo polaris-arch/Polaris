@@ -3,6 +3,7 @@ import { HomeCardStyle, SurfaceCard } from "../design-system/surface-card.slint"
 import { AboutSlint } from "../design-system/slint-attribution.slint";
 import { Action } from "application-pages.slint";
 import { DesktopSettingsAction, DesktopSettingsModel } from "desktop-settings.slint";
+import { MobileInfo } from "editor-dialog.slint";
 
 export enum AboutLink { releases, issues, license, notice }
 
@@ -15,10 +16,13 @@ export struct AboutLinkRow {
 
 export struct AboutMobileCopy {
     version: string,
+    product-title: string,
     intro: string,
     privacy: string,
     uninstall-note: string,
-    license-details: [string],
+    license-title: string,
+    license-summary: string,
+    license-details: string,
 }
 
 component AboutCopy inherits Text {
@@ -143,12 +147,32 @@ export component AboutSettings inherits VerticalLayout {
                     }
                 }
             }
-            AboutCopy {
+            if root.mobile: FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                alignment: center;
+                cross-axis-alignment: center;
+                spacing: 4px;
+                AboutCopy {
+                    text: "Polaris";
+                    color: root.ink.fg;
+                    font-family: SharedDesign.display-font;
+                    font-size: 20px * root.text-scale;
+                    font-weight: 650;
+                }
+                if root.intro != "" || root.mobile-copy.uninstall-note != "": MobileInfo {
+                    title: root.mobile-copy.product-title;
+                    detail: root.intro + (root.intro != "" && root.mobile-copy.uninstall-note != "" ? "\n\n" : "")
+                        + root.mobile-copy.uninstall-note;
+                    close-label: root.labels.close;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+            }
+            if !root.mobile: AboutCopy {
                 text: "Polaris";
                 color: root.ink.fg;
                 horizontal-alignment: center;
                 font-family: SharedDesign.display-font;
-                font-size: (root.mobile ? 20px : 26px) * root.text-scale;
+                font-size: 26px * root.text-scale;
                 font-weight: 650;
             }
             if !root.desktop: AboutCopy {
@@ -175,14 +199,14 @@ export component AboutSettings inherits VerticalLayout {
                 font-size: 15px * root.text-scale;
                 font-weight: 600;
             }
-            if root.intro != "": HorizontalLayout {
+            if !root.mobile && root.intro != "": HorizontalLayout {
                 alignment: center;
                 AboutCopy {
                     text: root.intro;
                     width: min(parent.width, (root.desktop ? 400px : 410px) * root.text-scale);
                     color: root.ink.fg-dim;
                     horizontal-alignment: center;
-                    font-size: (root.mobile ? 14px : 13px) * root.text-scale;
+                    font-size: 13px * root.text-scale;
                 }
             }
             if root.mobile && root.privacy != "": AboutCopy {
@@ -256,13 +280,6 @@ export component AboutSettings inherits VerticalLayout {
                 horizontal-alignment: center;
                 font-size: 12px * root.text-scale;
             }
-            if root.mobile && root.mobile-copy.uninstall-note != "": AboutCopy {
-                text: root.mobile-copy.uninstall-note;
-                color: root.ink.fg-dim;
-                horizontal-alignment: center;
-                font-size: 12px * root.text-scale;
-            }
-
             HorizontalLayout {
                 alignment: center;
                 AboutSlint {
@@ -274,7 +291,7 @@ export component AboutSettings inherits VerticalLayout {
         }
     }
 
-    if root.mobile && (root.mobile-copy.license-details.length > 0 || root.mobile-links.length > 0): SurfaceCard {
+    if root.mobile && (root.mobile-copy.license-title != "" || root.mobile-links.length > 0): SurfaceCard {
         ink: root.ink;
         home-card-style: HomeCardStyle.mobile;
         height: license-body.preferred-height;
@@ -283,11 +300,30 @@ export component AboutSettings inherits VerticalLayout {
             width: parent.width;
             padding: SharedDesign.sp-3;
             spacing: SharedDesign.sp-2;
-            for detail[index] in root.mobile-copy.license-details: AboutCopy {
-                text: detail;
-                color: index == 0 ? root.ink.fg : root.ink.fg-dim;
-                font-size: (index == 0 ? 14px : 13px) * root.text-scale;
-                font-weight: index == 0 ? 600 : 400;
+            if root.mobile-copy.license-title != "": FlexboxLayout {
+                flex-direction: root.rtl ? row-reverse : row;
+                flex-wrap: no-wrap;
+                cross-axis-alignment: center;
+                spacing: SharedDesign.sp-2;
+                AboutCopy {
+                    text: root.mobile-copy.license-title;
+                    color: root.ink.fg;
+                    font-size: 14px * root.text-scale;
+                    font-weight: 600;
+                    min-width: 0px;
+                    horizontal-alignment: root.rtl ? right : left;
+                }
+                if root.mobile-copy.license-details != "": MobileInfo {
+                    title: root.mobile-copy.license-title;
+                    detail: root.mobile-copy.license-details;
+                    close-label: root.labels.close;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                }
+            }
+            if root.mobile-copy.license-summary != "": AboutCopy {
+                text: root.mobile-copy.license-summary;
+                color: root.ink.fg-dim;
+                font-size: 13px * root.text-scale;
                 horizontal-alignment: root.rtl ? right : left;
             }
             FlexboxLayout {

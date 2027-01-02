@@ -825,6 +825,11 @@ fn copy(lang: Lang) -> BackupCopy {
         system_group: catalog(lang, &["mobileSettings", "backup", "systemBackupGroup"]).into(),
         system_title: catalog(lang, &["mobileSettings", "backup", "systemBackupTitle"]).into(),
         system_description: catalog(lang, &["mobileSettings", "backup", "systemBackupDesc"]).into(),
+        system_help_title: catalog(lang, &["mobileSettings", "backup", "systemBackupHelpTitle"])
+            .into(),
+        system_help: catalog(lang, &["mobileSettings", "backup", "systemBackupDetails"]).into(),
+        saving: words(lang, "common", "saving").into(),
+        close: words(lang, "common", "close").into(),
     }
 }
 

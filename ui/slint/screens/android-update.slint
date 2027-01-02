@@ -1,7 +1,7 @@
-import { ActionNotice, NoticeAction, SavedChoice, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
+import { ActionNotice, NoticeAction, SavedSwitch, WrappingSettingsAction } from "application-pages.slint";
 import { Palette, SharedDesign } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
-import { DesktopSettingRule } from "desktop-settings.slint";
+import { DesktopSettingRule, DesktopSettingTitle, UpdateChoiceRow } from "desktop-settings.slint";
 
 export enum AndroidUpdateAction {
     check, download, install, confirm, cancel, reinstall, skip,
@@ -45,34 +45,6 @@ component UpdateText inherits Text {
     horizontal-alignment: root.rtl ? right : left;
 }
 
-component SavedUpdatePreference inherits HorizontalLayout {
-    in property <Palette> ink;
-    in property <bool> rtl;
-    in property <AndroidUpdatePreference> preference;
-    in property <bool> editable;
-    callback requested(bool);
-    horizontal-stretch: root.preference.action == AndroidUpdateAction.testing ? 1 : 0;
-    if root.preference.action == AndroidUpdateAction.testing: SavedChoice {
-        ink: root.ink; rtl: root.rtl;
-        saved: root.preference.checked ? 1 : 0;
-        accessible-label: root.preference.label;
-        accessible-description: root.preference.detail;
-        min-width: 0px;
-        model: [root.preference.stable-label, root.preference.testing-label];
-        enabled: root.editable;
-        requested(index) => { root.requested(index == 1); }
-    }
-    if root.preference.action != AndroidUpdateAction.testing: SavedSwitch {
-        settings-track: true;
-        ink: root.ink; rtl: root.rtl;
-        saved: root.preference.checked;
-        accessible-label: root.preference.label;
-        accessible-description: root.preference.detail;
-        enabled: root.editable;
-        requested(value) => { root.requested(value); }
-    }
-}
-
 export component AndroidUpdateSettings inherits SurfaceCard {
     in property <AndroidUpdateModel> model;
     in property <bool> rtl;
@@ -83,7 +55,22 @@ export component AndroidUpdateSettings inherits SurfaceCard {
     min-width: 0px;
     preferred-height: body.preferred-height;
 
+    paired-labels := VerticalLayout {
+        visible: false;
+        height: 0px;
+        for button in root.model.buttons: Text {
+            text: button.action == AndroidUpdateAction.check || button.action == AndroidUpdateAction.reinstall
+                ? button.label : "";
+            font-size: 13px * root.text-scale;
+            font-weight: 620;
+            accessible-role: none;
+        }
+    }
     body := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: self.preferred-height;
         padding: SharedDesign.sp-3;
         spacing: SharedDesign.sp-2;
         alignment: start;
@@ -110,70 +97,63 @@ export component AndroidUpdateSettings inherits SurfaceCard {
                 activated => { root.requested(button.action, false); }
             }
         }
-        for button[index] in (root.model.confirmation != "" ? [] : root.model.buttons): WrappingSettingsAction {
-            ink: root.ink;
-            label: button.label;
-            text-scale: root.text-scale;
-            wrap-label: self.width < self.label-preferred-width - self.horizontal-label-padding;
-            height: max(48px, 44px * root.text-scale,
-                self.wrap-label ? self.wrapped-label-height + 12px : 0px);
-            elide: true;
-            min-width: 0px;
-            enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
-            primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
-                || (index == 0 && button.action == AndroidUpdateAction.check);
-            filled: self.primary;
-            states [
-                redownload when button.action == AndroidUpdateAction.reinstall && self.enabled: {
-                    label-color: root.ink.warn;
-                    background: root.ink.warn-weak;
-                    border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.warn.with-alpha(0.5);
-                }
-            ]
-            activated => { root.requested(button.action, false); }
+        if root.model.confirmation == "" && root.model.buttons.length > 0: controls := FlexboxLayout {
+            private property <length> half: (self.width - self.spacing) / 2;
+            flex-direction: root.rtl ? row-reverse : row;
+            alignment: stretch;
+            spacing: SharedDesign.sp-2;
+            for button[index] in root.model.buttons: WrappingSettingsAction {
+                private property <bool> paired: button.action == AndroidUpdateAction.check
+                    || button.action == AndroidUpdateAction.reinstall;
+                width: self.paired && controls.half >= paired-labels.preferred-width + self.horizontal-label-padding * 2
+                    ? controls.half : controls.width;
+                ink: root.ink;
+                label: button.label;
+                text-scale: root.text-scale;
+                wrap-label: self.width < self.label-preferred-width - self.horizontal-label-padding;
+                height: max(48px, 44px * root.text-scale,
+                    self.wrap-label ? self.wrapped-label-height + 12px : 0px);
+                elide: true;
+                enabled: !root.model.busy || button.action == AndroidUpdateAction.toggle-progress;
+                primary: button.action == AndroidUpdateAction.download || button.action == AndroidUpdateAction.install
+                    || (index == 0 && button.action == AndroidUpdateAction.check);
+                filled: self.primary;
+                states [
+                    redownload when button.action == AndroidUpdateAction.reinstall && self.enabled: {
+                        label-color: root.ink.warn;
+                        background: root.ink.warn-weak;
+                        border-color: self.has-keyboard-focus ? root.ink.flow : root.ink.warn.with-alpha(0.5);
+                    }
+                ]
+                activated => { root.requested(button.action, false); }
+            }
         }
         for preference[index] in (root.model.general-preferences ? [] : root.model.preferences): VerticalLayout {
             if index > 0 || root.model.buttons.length > 0: DesktopSettingRule { ink: root.ink; }
-            row := VerticalLayout {
-                private property <bool> choice: preference.action == AndroidUpdateAction.testing;
-                padding-top: 6px;
-                padding-bottom: 6px;
-                spacing: row.choice ? SharedDesign.sp-2 : 0px;
-                HorizontalLayout {
-                    min-height: row.choice ? 0px : 44px * root.text-scale;
-                    spacing: row.choice ? 0px : SharedDesign.sp-2;
-                    for index in 2: HorizontalLayout {
-                        private property <bool> control: root.rtl ? index == 0 : index == 1;
-                        horizontal-stretch: self.control ? 0 : 1;
-                        if !self.control: VerticalLayout {
-                            alignment: center;
-                            spacing: 2px;
-                            UpdateText {
-                                text: preference.label; color: root.ink.fg; rtl: root.rtl; text-scale: root.text-scale;
-                                font-weight: 500;
-                            }
-                            if !row.choice && preference.detail != "": UpdateText {
-                                text: preference.detail; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
-                                font-size: 13px * root.text-scale;
-                            }
-                        }
-                        if self.control && !row.choice: SavedUpdatePreference {
-                            ink: root.ink; rtl: root.rtl;
-                            preference: preference;
-                            editable: !root.model.preferences-busy;
-                            requested(value) => { root.requested(preference.action, value); }
-                        }
-                    }
+            if preference.action == AndroidUpdateAction.testing: UpdateChoiceRow {
+                ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
+                title: preference.label; detail: preference.detail;
+                choices: [preference.stable-label, preference.testing-label];
+                selection: preference.checked ? 1 : 0;
+                enabled: !root.model.preferences-busy;
+                selected(index) => { root.requested(preference.action, index == 1); }
+            }
+            if preference.action != AndroidUpdateAction.testing: HorizontalLayout {
+                min-height: 44px * root.text-scale;
+                spacing: SharedDesign.sp-2;
+                DesktopSettingTitle {
+                    label: preference.label; detail: preference.detail; mobile: true;
+                    ink: root.ink; rtl: root.rtl; text-scale: root.text-scale;
                 }
-                if row.choice: SavedUpdatePreference {
+                SavedSwitch {
+                    layout-order: root.rtl ? -1 : 1;
+                    settings-track: true;
                     ink: root.ink; rtl: root.rtl;
-                    preference: preference;
-                    editable: !root.model.preferences-busy;
+                    saved: preference.checked;
+                    accessible-label: preference.label;
+                    accessible-description: preference.detail;
+                    enabled: !root.model.preferences-busy;
                     requested(value) => { root.requested(preference.action, value); }
-                }
-                if row.choice && preference.detail != "": UpdateText {
-                    text: preference.detail; color: root.ink.fg-dim; rtl: root.rtl; text-scale: root.text-scale;
-                    font-size: 13px * root.text-scale;
                 }
             }
         }

@@ -439,12 +439,13 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         preferred-width: root.mobile ? 44px :
                             item.refresh ? self.label-preferred-width + 4px : 28px;
                         custom-caption: true;
-                        border-width: root.mobile || item.refresh || self.has-keyboard-focus ? 1px : 0px;
+                        plain-icon: root.mobile;
+                        border-width: (!root.mobile && item.refresh) || self.has-keyboard-focus ? 1px : 0px;
                         if root.mobile: Image {
                             width: 20px;
                             height: self.width;
                             source: @image-url("subscription-glyphs/refresh.svg");
-                            colorize: root.data.busy || root.data.revision == "" ? root.ink.fg-faint : root.ink.fg;
+                            colorize: parent.caption-ink;
                             accessible-role: none;
                         }
                         if !root.mobile: FlexboxLayout {
@@ -500,13 +501,13 @@ component SubscriptionSummaryCard inherits SurfaceCard {
                         minimum-action-height: root.mobile ? 44px : 32px;
                         preferred-width: root.mobile ? 44px : 28px;
                         custom-caption: true;
-                        border-width: root.mobile || self.has-keyboard-focus ? 1px : 0px;
+                        plain-icon: root.mobile;
+                        border-width: self.has-keyboard-focus ? 1px : 0px;
                         Image {
                             width: root.mobile ? 20px : 14px * root.scale;
                             height: self.width;
                             source: @image-url("../../design-system/mobile-glyphs/more.svg");
-                            colorize: !parent.enabled ? root.ink.fg-faint :
-                                root.mobile ? root.ink.fg : root.ink.fg-dim;
+                            colorize: root.mobile || !parent.enabled ? parent.caption-ink : root.ink.fg-dim;
                             accessible-role: none;
                         }
                         if !root.mobile: Tooltip { Text { text: root.data.more; } }
@@ -816,13 +817,11 @@ component NodeToolIcon inherits Path {
 
 component MobileNodeAction inherits TargetAction {
     in property <bool> measure;
-    in property <bool> compact-action;
     in property <bool> restoring;
     callback focus-restored();
     width: NodeGrid.action-width;
     elide: true;
-    background: root.compact-action ? transparent : root.ink.surface;
-    border-width: !root.compact-action || root.has-keyboard-focus ? 1px : 0px;
+    plain-icon: true;
     if root.measure: NodeToolIcon {
         glyph: NodeToolGlyph.speed;
         width: 18px;
@@ -831,7 +830,7 @@ component MobileNodeAction inherits TargetAction {
     if !root.measure: Image {
         width: 20px;
         height: self.width;
-        colorize: root.ink.fg;
+        colorize: root.caption-ink;
         source: @image-url("../../design-system/mobile-glyphs/more.svg");
         accessible-role: none;
     }
@@ -1335,7 +1334,6 @@ component NodeTile inherits SurfaceCard {
         y: (root.height - self.height) / 2;
         height: root.touch-size;
         ink: root.colors;
-        compact-action: true;
         measure: true;
         target-key: root.node-data.id;
         dim-disabled: !root.measure-busy;
@@ -1348,7 +1346,6 @@ component NodeTile inherits SurfaceCard {
         y: (root.height - self.height) / 2;
         height: root.touch-size;
         ink: root.colors;
-        compact-action: true;
         accessible-label: root.more-label;
         restoring: root.restore-more-focus;
         focus-restored => { root.focus-restored(); }
