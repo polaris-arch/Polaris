@@ -64,6 +64,22 @@ fn composite_alpha_mode(
     wanted.iter().copied().find(|mode| advertised.contains(mode))
 }
 
+#[cfg(target_os = "ios")]
+impl crate::SkiaRenderer {
+    /// Resource count, budgeted bytes and purgeable bytes in the current Metal
+    /// context. This never submits, waits for GPU work or purges resources.
+    pub fn metal_cache_usage(&self) -> Option<(usize, usize, usize)> {
+        let surface = self.surface.try_borrow().ok()?;
+        let surface = surface.as_ref()?.as_any().downcast_ref::<WGPUSurface>()?;
+        if !matches!(surface.backend, Backend::Metal) {
+            return None;
+        }
+        let context = surface.gr_context.try_borrow().ok()?;
+        let usage = context.resource_cache_usage();
+        Some((usage.resource_count, usage.resource_bytes, context.resource_cache_purgeable_bytes()))
+    }
+}
+
 impl WGPUSurface {
     pub fn new_with_surface(
         surface_target: impl Into<i_slint_core::graphics::wgpu_30::SurfaceTarget>,

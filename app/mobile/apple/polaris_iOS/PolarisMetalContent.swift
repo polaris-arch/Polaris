@@ -1,3 +1,4 @@
+import Metal
 import QuartzCore
 import UIKit
 
@@ -495,6 +496,12 @@ final class PolarisMetalContent: UIView {
     private enum PostureLayout: Equatable { case current, awaitingScene, awaitingContent }
 
     private let renderView = RenderView()
+
+    var metalAllocatedBytes: UInt64? {
+        guard let device = (renderView.layer as? CAMetalLayer)?.device else { return nil }
+        return UInt64(device.currentAllocatedSize)
+    }
+
     private let touchView = TouchView()
     private let textInput = PolarisTextInput()
     private var windowFocused = false

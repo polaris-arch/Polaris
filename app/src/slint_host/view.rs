@@ -324,6 +324,11 @@ impl MemoryProbe {
         } else {
             "trigger_page=hidden".to_owned()
         };
+        #[cfg(target_os = "ios")]
+        let context = format!(
+            "{context} {}",
+            crate::slint_ios::render_memory(crate::slint_ios::active_attachment())
+        );
         crate::logging::memory::record(
             &view.executor,
             format!(

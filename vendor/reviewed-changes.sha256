@@ -41,7 +41,7 @@ eb0fae79a274c5a8d089f7e14b0414fb6f2b55276f7f3ef9ce529a786acf8450  vendor/i-slint
 57a03bcd04f7f3cb237623ef94ad785c5d397ce968b232398d2c3e6fa34f276f  vendor/i-slint-renderer-skia/tray-dx12/include/private/SkTFitsIn.h
 a7c7ba4c6510010ca4fc94b9dff3d2a15a45228c428612b6e6c33d64f7a0c3cb  vendor/i-slint-renderer-skia/tray-dx12/include/private/SkTo.h
 4fa9d008835fc83471b479e68e3ec2bffc69381e06c218e672de8aee56bc05bf  vendor/i-slint-renderer-skia/tray-dx12/tray_allocator.cpp
-68c74c89169bd665cb2d6bf58f1a12e3b142e411d8627e95fa90cd5f2e1111f0  vendor/i-slint-renderer-skia/wgpu_30_surface.rs
+d083a09e7dd57a3a290011b207ee82e8b57bbfec3cc88267d49b1141c95663c1  vendor/i-slint-renderer-skia/wgpu_30_surface.rs
 9569676ac345191cdb2932a0697c9529ce6d01981e7dc29a865850dd88562c72  vendor/i-slint-renderer-skia/wgpu_30_surface/dx12.rs
 6760d2fd8b5616589684dd717216106948eb2bdf9a9195ccae59a255ca2edd9e  vendor/i-slint-renderer-skia/wgpu_renderer.rs
 cf488950e0054acacc4ed0296f8520b01a7fe2926269c4591213eb0ed796d0e2  vendor/jni-sys-macros/Cargo.toml

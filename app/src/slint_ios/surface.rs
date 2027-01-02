@@ -199,6 +199,7 @@ pub(super) struct Surface {
     dashboard: Dashboard,
     adapter: Rc<Adapter>,
     epoch: RefCell<ViewportEpoch>,
+    last_picker: Cell<Option<(i32, bool, bool, bool)>>,
     layout: Cell<Option<super::Viewport>>,
     keyboard: Cell<UIKitRect>,
     accessibility: super::accessibility::Accessibility,
@@ -273,6 +274,7 @@ impl Surface {
             dashboard,
             adapter,
             epoch: RefCell::new(ViewportEpoch::default()),
+            last_picker: Cell::default(),
             layout: Cell::new(None),
             keyboard: Cell::new(UIKitRect::default()),
             accessibility: Default::default(),
@@ -453,6 +455,71 @@ impl Surface {
         result
     }
 
+    fn picker_state(&self) -> (i32, bool, bool, bool) {
+        (
+            self.dashboard.get_home_picker_session(),
+            self.dashboard.get_home_picker_open(),
+            self.dashboard.get_home_picker_exiting(),
+            self.dashboard.get_node_sheet_hosted(),
+        )
+    }
+
+    pub(super) fn render_memory(&self, id: u64) -> String {
+        use std::fmt::Write;
+        #[repr(C)]
+        #[derive(Default)]
+        struct RenderMemory {
+            metal_allocated_bytes: u64,
+            metal_available: bool,
+            sheet_phase: u8,
+            sheet_page: i32,
+            page_snapshot: bool,
+            transition_picture: bool,
+            exit_picture: bool,
+        }
+        extern "C" {
+            fn polaris_ios_render_memory(attachment: u64, reading: *mut RenderMemory) -> bool;
+        }
+
+        let (session, open, exiting, hosted) = self.picker_state();
+        let epoch = self.epoch.borrow().mounted_epoch().unwrap_or_default();
+        let mut line = format!(
+            "surface_epoch={epoch} picker_session={session} picker_open={open} picker_exiting={exiting} sheet_hosted={hosted}"
+        );
+        let mut host = RenderMemory::default();
+        // SAFETY: Surface is UIKit-thread-only. The host verifies the attachment
+        // and writes a value synchronously without retaining the pointer.
+        let available = unsafe { polaris_ios_render_memory(id, &mut host) };
+        let _ = write!(line, " ui_host={available}");
+        if available {
+            let phase = match host.sheet_phase {
+                0 => "none",
+                1 => "pending",
+                2 => "presenting",
+                3 => "presented",
+                4 => "dismissing",
+                _ => "unknown",
+            };
+            let _ = write!(
+                line,
+                " ui_sheet={phase} ui_page={} ui_page_snapshot={} ui_transition_picture={} ui_exit_picture={}",
+                host.sheet_page, host.page_snapshot, host.transition_picture, host.exit_picture
+            );
+            if host.metal_available {
+                let _ = write!(line, " metal_allocated_b={}", host.metal_allocated_bytes);
+            }
+        }
+        if let Some((count, bytes, purgeable)) = self.adapter.renderer.metal_cache_usage() {
+            let _ = write!(
+                line,
+                " skia_budgeted_count={count} skia_budgeted_b={bytes} skia_purgeable_b={purgeable}"
+            );
+        } else {
+            line.push_str(" skia_cache=unavailable");
+        }
+        line
+    }
+
     pub(super) fn retire(&self, epoch: u64) {
         if self.epoch.borrow_mut().retire(epoch) {
             self.layout.set(None);
@@ -510,7 +577,19 @@ impl Surface {
         ) {
             self.adapter.redraw.set(true);
         }
-        self.epoch.borrow_mut().record(epoch, outcome)
+        let outcome = self.epoch.borrow_mut().record(epoch, outcome);
+        // The input popup can be gone while its 240 ms exit overlay is still drawn.
+        // Observe submitted transitions after rendering, without forcing another frame.
+        if outcome == FrameOutcome::Submitted && log::max_level() >= log::LevelFilter::Debug {
+            let state = self.picker_state();
+            if self.last_picker.replace(Some(state)) != Some(state) {
+                crate::logging::memory::record_ios_scene(
+                    super::active_attachment(),
+                    "picker_submitted",
+                );
+            }
+        }
+        outcome
     }
 
     fn update_home_layout(&self, viewport: super::Viewport) {

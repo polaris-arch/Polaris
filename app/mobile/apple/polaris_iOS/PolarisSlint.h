@@ -147,7 +147,17 @@ bool polaris_ios_privacy_locked(void);
 bool polaris_ios_privacy_protected(void);
 bool polaris_ios_optional_alerts_enabled(void);
 void polaris_ios_post_optional_alert(const char *_Nonnull title, const char *_Nonnull body, bool requiresUnlocked);
-uint64_t polaris_ios_memory_footprint(uint64_t *_Nonnull peak);
+uint64_t polaris_ios_memory_footprint(uint64_t *_Nonnull peak, uint64_t *_Nonnull resident);
+typedef struct {
+    uint64_t metal_allocated_bytes;
+    bool metal_available;
+    uint8_t sheet_phase;
+    int32_t sheet_page;
+    bool page_snapshot;
+    bool transition_picture;
+    bool exit_picture;
+} PolarisRenderMemory;
+bool polaris_ios_render_memory(uint64_t attachment, PolarisRenderMemory *_Nonnull reading);
 void polaris_ios_privacy_read(uint64_t attachment, uintptr_t context,
                               void (*_Nonnull receiver)(uintptr_t, uint8_t, uint8_t, uint64_t));
 void polaris_ios_privacy_touch(uint64_t attachment);

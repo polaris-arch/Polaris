@@ -193,7 +193,7 @@ func polarisIOSPostOptionalAlert(_ title: UnsafePointer<CChar>, _ body: UnsafePo
 
 // Use the SDK's task layout. The sampler also runs off the main thread.
 @_cdecl("polaris_ios_memory_footprint")
-func polarisIOSMemoryFootprint(_ peak: UnsafeMutablePointer<UInt64>) -> UInt64 {
+func polarisIOSMemoryFootprint(_ peak: UnsafeMutablePointer<UInt64>, _ resident: UnsafeMutablePointer<UInt64>) -> UInt64 {
     var info = task_vm_info_data_t()
     let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.stride
     var count = mach_msg_type_number_t(capacity)
@@ -204,7 +204,20 @@ func polarisIOSMemoryFootprint(_ peak: UnsafeMutablePointer<UInt64>) -> UInt64 {
     }
     guard result == KERN_SUCCESS else { return 0 }
     peak.pointee = UInt64(max(0, info.ledger_phys_footprint_peak))
+    resident.pointee = info.resident_size
     return info.phys_footprint
+}
+
+// Only the UI sampler calls this entry. The asynchronous task sampler above
+// must never inspect a layer or keep a view alive during a scene transition.
+@_cdecl("polaris_ios_render_memory")
+func polarisIOSRenderMemory(_ attachment: UInt64, _ reading: UnsafeMutablePointer<PolarisRenderMemory>) -> Bool {
+    MainActor.assumeIsolated {
+        guard let content = PolarisSceneDelegate.activeContent,
+              let sample = content.renderMemory(for: attachment) else { return false }
+        reading.pointee = sample
+        return true
+    }
 }
 
 @_cdecl("polaris_ios_privacy_preference_changed")
@@ -411,6 +424,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
         let card = SheetCardController()
         lazy var navigation = UINavigationController(rootViewController: card)
         let transitionCover = UIView()
+        weak var dismissalPicture: UIView?
         var needsPageRefresh = false
         let source: (bounds: CGRect, x: CGFloat)?
         let pageIndex: Int
@@ -439,6 +453,28 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
     private var nodePagePicture: UIView?
     private var nodePagePictureStyle: UIUserInterfaceStyle?
     private weak var nodePageVeil: UIVisualEffectView?
+
+    fileprivate func renderMemory(for attachment: UInt64) -> PolarisRenderMemory? {
+        guard attachment != 0, metal.attachment == attachment else { return nil }
+        let allocated = metal.metalAllocatedBytes
+        let phase: UInt8
+        switch nodeSheet?.phase {
+        case .presenting: phase = 2
+        case .presented: phase = 3
+        case .dismissing: phase = 4
+        case nil: phase = pendingNodeSheet == nil ? 0 : 1
+        }
+        return PolarisRenderMemory(
+            metal_allocated_bytes: allocated ?? 0,
+            metal_available: allocated != nil,
+            sheet_phase: phase,
+            sheet_page: Int32((nodeSheet ?? pendingNodeSheet)?.pageIndex ?? -1),
+            page_snapshot: nodePageVeil != nil,
+            transition_picture: nodeSheet?.transitionCover.subviews.isEmpty == false,
+            exit_picture: nodeSheetExitPicture != nil || nodeSheet?.dismissalPicture != nil
+        )
+    }
+
     private var nodePageBlur: UIViewPropertyAnimator?
     private var restoreNodeSheet = false
     // The system rail and the Slint page share one canvas, including during host changes.
@@ -1936,6 +1972,7 @@ final class PolarisSceneContent: UITabBarController, UITabBarControllerDelegate,
             picture.isUserInteractionEnabled = false
             picture.accessibilityElementsHidden = true
             sheet.card.view.addSubview(picture)
+            sheet.dismissalPicture = picture
         }
         metal.finishComposition()
         metal.canReceiveInput = false

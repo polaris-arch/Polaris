@@ -55,6 +55,11 @@ pub(crate) fn active_attachment() -> u64 {
     ACTIVE_ATTACHMENT.load(Ordering::Acquire)
 }
 
+pub(crate) fn render_memory(id: u64) -> String {
+    with_surface(id, |surface| surface.render_memory(id))
+        .unwrap_or_else(|| "render_memory=unavailable".into())
+}
+
 pub(crate) async fn open_browser_url(attachment: u64, address: &str) -> bool {
     extern "C" {
         fn polaris_ios_open_vpn_auth_url(
@@ -742,9 +747,9 @@ extern "C" fn polaris_ios_scene_activity(id: u64, phase: u8) {
             ACTIVE_ATTACHMENT.store(id, Ordering::Release);
             owner.stats.set_ios_stats_foreground(true);
             product.set_foreground(true);
-            crate::logging::memory::record_ios_scene("active");
+            crate::logging::memory::record_ios_scene(id, "active");
         }
-        3 => crate::logging::memory::record_ios_scene("background"),
+        3 => crate::logging::memory::record_ios_scene(id, "background"),
         _ => {}
     }
 }

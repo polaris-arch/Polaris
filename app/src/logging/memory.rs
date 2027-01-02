@@ -116,11 +116,12 @@ fn counters() -> Option<String> {
 
 // Sample on the UIKit transition. A queued task may only run after resuming.
 #[cfg(target_os = "ios")]
-pub(crate) fn record_ios_scene(scene: &str) {
+pub(crate) fn record_ios_scene(id: u64, scene: &str) {
     if log::max_level() >= log::LevelFilter::Debug && super::session_diagnostic_enabled() {
         log::debug!(
-            "app_memory scope=process os=ios scene={scene} {}",
-            counters().unwrap_or_else(|| "memory=unavailable".into())
+            "app_memory scope=process os=ios scene={scene} {} {}",
+            counters().unwrap_or_else(|| "memory=unavailable".into()),
+            crate::slint_ios::render_memory(id)
         );
     }
 }
@@ -128,15 +129,16 @@ pub(crate) fn record_ios_scene(scene: &str) {
 #[cfg(target_os = "ios")]
 fn counters() -> Option<String> {
     extern "C" {
-        fn polaris_ios_memory_footprint(peak: *mut u64) -> u64;
+        fn polaris_ios_memory_footprint(peak: *mut u64, resident: *mut u64) -> u64;
     }
     let mut peak = 0;
+    let mut resident = 0;
     // SAFETY: the host reads its own task synchronously and does not retain the pointer.
-    let bytes = unsafe { polaris_ios_memory_footprint(&mut peak) };
+    let bytes = unsafe { polaris_ios_memory_footprint(&mut peak, &mut resident) };
     if bytes == 0 {
         return None;
     }
-    let mut line = format!("footprint_kib={}", bytes / 1024);
+    let mut line = format!("footprint_kib={} rss_kib={}", bytes / 1024, resident / 1024);
     if peak != 0 {
         use std::fmt::Write;
         let _ = write!(line, " peak_footprint_kib={}", peak / 1024);

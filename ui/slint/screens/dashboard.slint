@@ -1389,6 +1389,7 @@ export component Dashboard inherits Window {
     in property <bool> home-rule-filter-enabled;
     in-out property <bool> home-picker-open;
     out property <int> home-picker-session;
+    out property <bool> home-picker-exiting: picker-exit.running;
     private property <HomePickerFocus> home-picker-focus;
     private property <bool> picker-opened-by-pointer;
     private property <bool> picker-choice-by-pointer;
