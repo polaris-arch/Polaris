@@ -74,7 +74,7 @@ pub(crate) struct ApplicationBinding {
 
 #[cfg(target_os = "android")]
 impl ApplicationBinding {
-    pub(crate) fn set_android_started(&self, started: bool) {
+    pub(crate) fn set_android_started(&self, ui: &Dashboard, started: bool) {
         let view = &self._view;
         if view.refresh_timer.running() == started {
             return;
@@ -84,6 +84,7 @@ impl ApplicationBinding {
         }
         if started {
             view.refresh_timer.restart();
+            view.refresh(ui, false);
         } else {
             view.refresh_timer.stop();
             view.mobile_home.borrow_mut().park_for_background();

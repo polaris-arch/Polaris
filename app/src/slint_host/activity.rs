@@ -1165,6 +1165,8 @@ impl ActivityView {
     pub(super) fn park_reads(&mut self) {
         self.activity.take();
         self.next_read = None;
+        self.confirmation = None;
+        self.invalidate_close();
     }
 
     fn invalidate_close(&mut self) {
@@ -2838,7 +2840,10 @@ mod page_tests {
         };
         // Leaving the screen parks the reader but must not navigate away
         // from the paused connection or its open details.
+        view.confirmation = Some((ActivityOperation::CloseAll, Instant::now() + CONFIRM_WINDOW));
         view.park_reads();
+        assert!(view.confirmation.is_none());
+        assert!(view.close_ids.is_empty() && view.close_generation.is_none());
         assert!(view.paused && view.frozen.is_some());
         assert_eq!(view.details.as_ref().unwrap().0, "old");
         assert_eq!(view.listed_ids, ["old"]);

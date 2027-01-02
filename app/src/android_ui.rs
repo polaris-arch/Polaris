@@ -1525,8 +1525,8 @@ fn run(app: AndroidApp, host: Arc<Host>) -> Result<(), String> {
             // Paused activities can still be visible in multi-window mode, and
             // rotation can replace only the surface. Follow Activity visibility.
             match event {
-                PollEvent::Main(MainEvent::Start) => binding.set_android_started(true),
-                PollEvent::Main(MainEvent::Stop) => binding.set_android_started(false),
+                PollEvent::Main(MainEvent::Start) => binding.set_android_started(&ui, true),
+                PollEvent::Main(MainEvent::Stop) => binding.set_android_started(&ui, false),
                 _ => {}
             }
             let native_update = matches!(

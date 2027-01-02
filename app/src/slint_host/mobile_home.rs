@@ -431,9 +431,9 @@ impl MobileHome {
     pub(super) fn park_for_background(&mut self) {
         self.park_stats();
         self.next_read = None;
-        // Keep the last displayed values, but never authorize a new shortcut
-        // from an observation made before the activity left the screen.
-        self.visibility_epoch = self.visibility_epoch.wrapping_add(1);
+        // The bridge finishes in the runtime. Discard its old reply without
+        // delaying a fresh read on return or clearing the displayed values.
+        self.pending_read = None;
         if let Some(receipt) = &mut self.receipt {
             receipt.quick_connect = None;
         }
