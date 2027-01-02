@@ -67,10 +67,15 @@ fn released_native_main_window_drops_its_connection_lease_and_log_reader() {
     assert!(activity.contains("activity: Option<ActivityLease>"));
     assert!(activity.contains("capture: log_capture::LogCapture"));
     let refresh = impl_method_body(&activity, "    pub(crate) fn refresh(");
-    let lease = refresh.find("self.activity.take()").unwrap();
-    let capture = refresh.find("self.capture = Default::default()").unwrap();
-    let hidden = refresh.find("let Some(page) = active_page else").unwrap();
-    assert!(lease < capture && capture < hidden);
+    let (_, transition) = refresh.split_once("if active_page != self.page {").unwrap();
+    let (before_hide, _) = transition
+        .split_once("let Some(page) = active_page else")
+        .unwrap();
+    assert!(before_hide.contains("self.park_reads()"));
+
+    let park = impl_method_body(&activity, "    pub(super) fn park_reads(");
+    assert!(park.contains("self.activity.take()"));
+    assert!(park.contains("self.capture = Default::default()"));
 }
 
 /// W18: queue window release after the close-event callback has returned.
