@@ -172,6 +172,9 @@ package = "wgpu"
 
 [dev-dependencies]
 
+[target.'cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))'.build-dependencies.cc]
+version = "1"
+
 [build-dependencies.cfg_aliases]
 version = "0.2.2"
 

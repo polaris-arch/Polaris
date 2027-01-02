@@ -140,6 +140,7 @@ pub unsafe fn make_dx12_context(
     adapter: &wgpu::Adapter,
     _device: &wgpu::Device,
     queue: &wgpu::Queue,
+    _small_allocations: bool,
 ) -> Option<skia_safe::gpu::DirectContext> {
     let backend = unsafe {
         let maybe_dx12_queue = queue.as_hal::<wgpu::wgc::api::Dx12>();
@@ -172,5 +173,30 @@ pub unsafe fn make_dx12_context(
         })
     };
 
-    unsafe { skia_safe::gpu::direct_contexts::make_d3d(&backend.unwrap(), None) }
+    let backend = backend?;
+    #[cfg(skia_tray_dx12)]
+    let backend = if _small_allocations {
+        use skia_safe::{gpu::d3d::MemoryAllocator, wrapper::PointerWrapper};
+        use windows_core::Interface as _;
+
+        unsafe extern "C" {
+            fn polaris_make_tray_allocator(
+                adapter: *mut core::ffi::c_void,
+                device: *mut core::ffi::c_void,
+            ) -> *mut core::ffi::c_void;
+        }
+
+        // The COM interfaces are borrowed from this backend. The factory returns
+        // one owned Skia reference or null, which keeps Ganesh's default.
+        let raw = unsafe {
+            polaris_make_tray_allocator(backend.adapter.as_raw(), backend.device.as_raw())
+        };
+        skia_safe::gpu::d3d::BackendContext {
+            memory_allocator: MemoryAllocator::wrap(raw.cast()),
+            ..backend
+        }
+    } else {
+        backend
+    };
+    unsafe { skia_safe::gpu::direct_contexts::make_d3d(&backend, None) }
 }

@@ -168,9 +168,17 @@ impl SkiaWGPU30Renderer {
 
         let backend = Backend::new(&adapter, &device)?;
 
-        let gr_context = backend.make_context(&adapter, &device, &queue).ok_or_else(|| {
-            PlatformError::from("Failed to create Skia graphics context from WGPU")
-        })?;
+        let gr_context = backend
+            .make_context(
+                &adapter,
+                &device,
+                &queue,
+                #[cfg(windows)]
+                false,
+            )
+            .ok_or_else(|| {
+                PlatformError::from("Failed to create Skia graphics context from WGPU")
+            })?;
 
         Ok(Self::new_with_surface(WGPUSurface::new_offscreen(
             instance, adapter, device, queue, backend, gr_context,

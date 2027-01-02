@@ -52,6 +52,10 @@ const NO_BITMAP_FONT_SUPPORT: &str = "Internal error: The current renderer canno
 /// trait is not exported in the public API, it is not possible for the
 /// users to re-implement these functions.
 pub trait RendererSealed {
+    /// Hint for a small, persistent secondary window. Set before its first surface.
+    #[cfg(windows)]
+    fn prefer_small_allocations(&self) {}
+
     /// The cache used by the default implementations of the text related trait functions,
     /// which lay text out through [`crate::textlayout::sharedparley`]. Renderers using
     /// those default implementations return their cache here; with the default `None`,

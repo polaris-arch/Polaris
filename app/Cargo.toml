@@ -161,11 +161,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # 同一原生认证上下文读取登录凭据可用性和 Touch ID 类型。
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["LAContext", "LAError", "LABiometryType", "block2"] }
 
-# W13 托盘图标明暗真值：直读注册表 Personalize（SystemUsesLightTheme）。复用工作区既有 crate
-# （helper 的 win FFI 同源，版本一致、features 并集不新增 lock 包）；仅 cfg(windows) 参与，
-# Linux/mac 编译不拉入（与 helper 同款做法）。Registry + Foundation 供主题探测；
-# WindowsAndMessaging 复用同一依赖，让无装饰托盘窗绕过 TAO `set_inner_size` 的 +20px 正反馈。
+# Windows 托盘读取系统主题，创建菜单前给渲染器设置小窗口分配偏好。
 [target.'cfg(windows)'.dependencies]
+i-slint-core = { version = "=1.19.1", default-features = false }
 windows-version = "=0.101.0"
 raw-window-handle = "0.6.2"
 quick-xml = { version = "0.43", features = ["serialize"] }

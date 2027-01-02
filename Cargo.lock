@@ -2624,6 +2624,7 @@ name = "i-slint-renderer-skia"
 version = "1.19.1"
 dependencies = [
  "bytemuck",
+ "cc",
  "cfg_aliases",
  "clru",
  "const-field-offset",

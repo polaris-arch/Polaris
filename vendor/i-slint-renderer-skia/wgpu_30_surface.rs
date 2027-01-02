@@ -81,6 +81,8 @@ impl WGPUSurface {
             surface,
             size,
             false,
+            #[cfg(windows)]
+            false,
         )
     }
 
@@ -89,6 +91,7 @@ impl WGPUSurface {
         surface: wgpu::Surface<'static>,
         size: PhysicalWindowSize,
         transparent: bool,
+        #[cfg(windows)] small_allocations: bool,
     ) -> Result<Self, PlatformError> {
         let SharedWgpuState { adapter, device, queue, .. } = &*wgpu;
         #[cfg(target_vendor = "apple")]
@@ -133,7 +136,13 @@ impl WGPUSurface {
         let backend = Backend::new(adapter, device)?;
 
         let gr_context = backend
-            .make_context(adapter, device, queue)
+            .make_context(
+                adapter,
+                device,
+                queue,
+                #[cfg(windows)]
+                small_allocations,
+            )
             .ok_or_else(|| PlatformError::from("Failed to create Skia context from WGPU"))?;
 
         Ok(Self {
@@ -349,7 +358,14 @@ impl crate::Surface for WGPUSurface {
                     && let Ok(surface) = shared.instance.create_surface(make_target())
                     && shared.adapter.is_surface_supported(&surface)
                 {
-                    match Self::init_with_parts(shared, surface, size, transparent) {
+                    match Self::init_with_parts(
+                        shared,
+                        surface,
+                        size,
+                        transparent,
+                        #[cfg(windows)]
+                        shared_context.1.get(),
+                    ) {
                         Ok(surface) => return Ok(surface),
                         Err(err) => {
                             // The shared device may be lost. Drop it and start over.
@@ -370,7 +386,14 @@ impl crate::Surface for WGPUSurface {
                 i_slint_core::graphics::wgpu_30::default_backends_to_avoid(),
             )?;
         let wgpu = Rc::new(SharedWgpuState { instance, adapter, device, queue });
-        let new_surface = Self::init_with_parts(wgpu.clone(), surface, size, transparent)?;
+        let new_surface = Self::init_with_parts(
+            wgpu.clone(),
+            surface,
+            size,
+            transparent,
+            #[cfg(windows)]
+            shared_context.1.get(),
+        )?;
         if !manual_configuration {
             *shared_context.0.wgpu_30_state.borrow_mut() = Rc::downgrade(&wgpu);
         }
@@ -697,12 +720,15 @@ impl Backend {
         _adapter: &wgpu::Adapter,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        #[cfg(windows)] small_allocations: bool,
     ) -> Option<skia_safe::gpu::DirectContext> {
         match self {
             #[cfg(target_vendor = "apple")]
             Self::Metal => metal::make_metal_context(device, queue),
             #[cfg(target_family = "windows")]
-            Self::Dx12 => unsafe { dx12::make_dx12_context(&_adapter, &device, &queue) },
+            Self::Dx12 => unsafe {
+                dx12::make_dx12_context(_adapter, device, queue, small_allocations)
+            },
             #[cfg(skia_wgpu_vulkan)]
             Self::Vulkan { .. } => unsafe { vulkan::make_vulkan_context(device, queue) },
         }

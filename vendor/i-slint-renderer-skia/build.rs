@@ -4,6 +4,23 @@
 use cfg_aliases::cfg_aliases;
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(skia_tray_dx12)");
+    #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", feature = "wgpu-30"))]
+    if std::env::var("TARGET").as_deref() == Ok("x86_64-pc-windows-msvc") {
+        println!("cargo:rerun-if-changed=tray-dx12");
+        cc::Build::new()
+            .cpp(true)
+            .std("c++20")
+            .include("tray-dx12")
+            .define("NOMINMAX", None)
+            .define("NDEBUG", None)
+            .define("SK_GANESH", None)
+            .define("SK_DIRECT3D", None)
+            .file("tray-dx12/tray_allocator.cpp")
+            .compile("polaris_tray_allocator");
+        println!("cargo:rustc-cfg=skia_tray_dx12");
+    }
+
     // Setup cfg aliases
     cfg_aliases! {
        skia_backend_opengl: { any(feature = "opengl", not(any(target_vendor = "apple", target_family = "windows", target_arch = "wasm32"))) },

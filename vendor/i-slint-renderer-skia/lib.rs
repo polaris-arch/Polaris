@@ -426,7 +426,11 @@ struct SkiaSharedContextInner {
 /// Create an instance once and pass clones of it to the difference constructor functions, to ensure most
 /// efficient resource usage.
 #[derive(Clone, Default)]
-pub struct SkiaSharedContext(#[allow(dead_code)] Rc<SkiaSharedContextInner>);
+pub struct SkiaSharedContext(
+    #[allow(dead_code)] Rc<SkiaSharedContextInner>,
+    // Copied when creating each renderer, never shared with the other windows.
+    #[cfg(windows)] Cell<bool>,
+);
 
 /// Use the SkiaRenderer when implementing a custom Slint platform where you deliver events to
 /// Slint and want the scene to be rendered using Skia as underlying graphics library.
@@ -1021,6 +1025,11 @@ impl SkiaRenderer {
 }
 
 impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
+    #[cfg(windows)]
+    fn prefer_small_allocations(&self) {
+        self.shared_context.1.set(true);
+    }
+
     fn text_layout_cache(&self) -> Option<&sharedparley::TextLayoutCache> {
         Some(&self.text_layout_cache)
     }

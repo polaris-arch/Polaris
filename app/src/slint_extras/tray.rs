@@ -1435,7 +1435,13 @@ fn open_presentation() -> Result<TrayPresentation, String> {
     if let Some(parked) = PARKED.with_borrow_mut(Option::take) {
         return Ok(parked.window);
     }
-    TrayPresentation::new().map_err(|error| error.to_string())
+    let menu = TrayPresentation::new().map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    i_slint_core::window::WindowInner::from_pub(menu.window())
+        .window_adapter()
+        .renderer()
+        .prefer_small_allocations();
+    Ok(menu)
 }
 
 fn dismiss() {
